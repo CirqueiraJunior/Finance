@@ -169,7 +169,7 @@ class RemoteBOEService:
 
     def validate_file(self, path):
         data = self.api.upload("/api/v1/boe/validate", str(path))
-        return BOEValidationResult(Path(data["caminho_arquivo"]), data["nome_arquivo"], data.get("hash_arquivo"),
+        return BOEValidationResult(Path(path), data["nome_arquivo"], data.get("hash_arquivo"),
             data.get("periodo_ano"), data.get("periodo_mes"),
             [BOEParsedRow(r["linha"], r["codigo_entidade"], r["nome_entidade"], r["quantidade_consultas"], _decimal(r["valor_total"])) for r in data["linhas"]],
             [BOEValidationIssue(i["mensagem"], BOEIssueSeverity(i["severidade"]), i.get("linha"), i.get("codigo")) for i in data["inconsistencias"]],
