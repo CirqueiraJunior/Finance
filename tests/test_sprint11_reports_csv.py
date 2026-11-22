@@ -17,11 +17,12 @@ from app.services.remote_services import RemoteCSVService
 from app.services.report_service import AnnualReport
 from app.services.site_csv_service import (
     ASSOCIATION_HEADER,
+    CSV_EXPORT_IDS,
     CSVExportResult,
-    CSV_FILENAMES,
     CSVValidationResult,
     TARGET_HEADER,
     SiteCSVService,
+    csv_filenames,
 )
 from app.services.target_service import TargetService
 
@@ -119,17 +120,25 @@ def test_generates_virtual_7500_without_registration_and_excludes_7600(
     validation = service.validate_period(2026)
     assert validation.valid
     result = service.export_all(2026, tmp_path)
-    assert tuple(path.name for path in result.files) == CSV_FILENAMES
+    assert tuple(path.name for path in result.files) == csv_filenames(2026)
     assert result.report_file.name == "relatorio_exportacao_2026.txt"
 
     with result.files[0].open(encoding="utf-8", newline="") as handle:
         association_rows = list(csv.reader(handle, delimiter=";"))
     assert tuple(association_rows[0]) == ASSOCIATION_HEADER
-    assert len(association_rows[0]) == 26
+    assert len(association_rows[0]) == 14
     association_by_code = {row[0]: row for row in association_rows[1:]}
     assert set(association_by_code) == {"7500", "7501", "7502"}
-    assert association_by_code["7500"][2:4] == ["5,0000", "32,0000"]
-    assert association_by_code["7500"][16:] == ["0,0000"] * 10
+    assert association_by_code["7500"][2:] == [
+        "5,0000", "7,0000", "9,0000", "11,0000", "13,0000",
+        "15,0000", "17,0000", *(["0,0000"] * 5),
+    ]
+    assert association_by_code["7501"][2] == "2,0000"
+    assert all(" EXEC" not in column for column in association_rows[0])
+    assert association_rows[0][2:] == [f"{month} ATI" for month in (
+        "JAN", "FEV", "MAR", "ABR", "MAI", "JUN",
+        "JUL", "AGO", "SET", "OUT", "NOV", "DEZ",
+    )]
 
     with result.files[1].open(encoding="utf-8", newline="") as handle:
         target_rows = list(csv.reader(handle, delimiter=";"))
@@ -172,12 +181,12 @@ def test_report_gui_and_controller_use_only_year(qtbot, tmp_path):
             self.validations.append(year)
             return CSVValidationResult(year, True, (), 3, 48, 14)
 
-        def export_all(self, year, destination):
-            self.exports.append((year, destination))
+        def export_all(self, year, destination, selected_files=None):
+            self.exports.append((year, destination, selected_files))
             validation = CSVValidationResult(year, True, (), 3, 48, 14)
             return CSVExportResult(
                 year, destination,
-                tuple(destination / name for name in CSV_FILENAMES),
+                tuple(destination / name for name in csv_filenames(year)),
                 destination / f"relatorio_exportacao_{year}.txt", validation,
             )
 
@@ -200,10 +209,58 @@ def test_report_gui_and_controller_use_only_year(qtbot, tmp_path):
 
     assert reports.years == [2026]
     assert exports.validations == [2026]
-    assert exports.exports == [(2026, tmp_path)]
+    assert page.selected_csv_files() == CSV_EXPORT_IDS
+    assert exports.exports == [(2026, tmp_path, CSV_EXPORT_IDS)]
+
+    for export_id, checkbox in page.csv_file_checks.items():
+        checkbox.setChecked(export_id == "associacao")
+    qtbot.mouseClick(page.export_button, Qt.MouseButton.LeftButton)
+    assert page.selected_csv_files() == ("associacao",)
+    assert exports.exports[-1] == (2026, tmp_path, ("associacao",))
 
 
-def test_remote_csv_service_sends_only_year(tmp_path, monkeypatch):
+def test_csv_export_panel_selection_controls(qtbot):
+    page = RelatoriosPage()
+    qtbot.addWidget(page)
+    page.show()
+    page.set_available_years([2026])
+
+    assert page.csv_export_panel.isAncestorOf(page.destination_label)
+    assert page.csv_export_panel.isAncestorOf(page.choose_folder_button)
+    assert page.csv_export_panel.isAncestorOf(page.validate_button)
+    assert page.csv_export_panel.isAncestorOf(page.export_button)
+    assert len(page.csv_file_checks) == 5
+    assert page.selected_csv_files() == CSV_EXPORT_IDS
+    assert page.csv_selection_count.text() == "5 de 5 selecionados"
+    assert page.export_button.text() == "Gerar 5 CSVs"
+    assert page.export_button.isEnabled()
+
+    positions = {
+        page.csv_selection_grid.getItemPosition(index)[:2]
+        for index in range(page.csv_selection_grid.count())
+    }
+    assert positions == {(0, 0), (0, 1), (0, 2), (1, 0), (1, 1)}
+
+    qtbot.mouseClick(page.clear_csv_button, Qt.MouseButton.LeftButton)
+    assert page.selected_csv_files() == ()
+    assert page.csv_selection_count.text() == "0 de 5 selecionados"
+    assert page.export_button.text() == "Gerar 0 CSVs"
+    assert not page.export_button.isEnabled()
+
+    qtbot.mouseClick(page.select_all_csv_button, Qt.MouseButton.LeftButton)
+    assert page.selected_csv_files() == CSV_EXPORT_IDS
+    assert page.csv_selection_count.text() == "5 de 5 selecionados"
+    assert page.export_button.text() == "Gerar 5 CSVs"
+    assert page.export_button.isEnabled()
+
+    for export_id, checkbox in page.csv_file_checks.items():
+        checkbox.setChecked(export_id == "associacao")
+    assert page.csv_selection_count.text() == "1 de 5 selecionados"
+    assert page.export_button.text() == "Gerar 1 CSV"
+    assert page.export_button.isEnabled()
+
+
+def test_remote_csv_service_preserves_default_and_selected_contract(tmp_path):
     class API:
         def __init__(self):
             self.get_paths = []
@@ -222,23 +279,52 @@ def test_remote_csv_service_sends_only_year(tmp_path, monkeypatch):
             from zipfile import ZipFile
             buffer = io.BytesIO()
             with ZipFile(buffer, "w") as archive:
-                for name in CSV_FILENAMES:
+                for name in csv_filenames(payload["year"]):
                     archive.writestr(name, "")
-                archive.writestr("relatorio_exportacao_2026.txt", "Ano: 2026")
+                archive.writestr(
+                    f"relatorio_exportacao_{payload['year']}.txt",
+                    f"Ano: {payload['year']}",
+                )
             return buffer.getvalue()
 
     api = API()
     service = RemoteCSVService(api)
     service.validate_period(2026)
     service.export_all(2026, tmp_path)
+    service.export_all(2027, tmp_path / "partial", ("associacao",))
 
     assert api.get_paths == [
         "/api/v1/reports/csv-validation?year=2026",
         "/api/v1/reports/csv-validation?year=2026",
+        "/api/v1/reports/csv-validation?year=2027",
     ]
     assert api.downloads == [
-        ("/api/v1/reports/csv-export", {"year": 2026})
+        ("/api/v1/reports/csv-export", {"year": 2026}),
+        (
+            "/api/v1/reports/csv-export",
+            {"year": 2027, "files": ["associacao"]},
+        ),
     ]
+
+
+def test_partial_export_and_year_prefixes(csv_context, tmp_path):
+    _seed_annual_data(csv_context)
+    result = csv_context["service"].export_all(
+        2026, tmp_path, ("associacao",)
+    )
+
+    assert tuple(path.name for path in result.files) == (
+        "wp26_membros_associacao.csv",
+    )
+    assert csv_filenames(2025)[0] == "wp25_membros_associacao.csv"
+    assert csv_filenames(2026)[0] == "wp26_membros_associacao.csv"
+    assert csv_filenames(2027)[0] == "wp27_membros_associacao.csv"
+
+
+@pytest.mark.parametrize("selection", [(), ("desconhecido",)])
+def test_service_rejects_invalid_csv_selection(csv_context, tmp_path, selection):
+    with pytest.raises(CSVExportValidationError):
+        csv_context["service"].export_all(2026, tmp_path, selection)
 
 
 def test_csv_export_returns_exact_persisted_record_id(csv_context, tmp_path):

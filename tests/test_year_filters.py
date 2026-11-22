@@ -67,7 +67,7 @@ def test_administration_distinguishes_legacy_and_parameterized_years(qtbot):
     assert [widget.year.itemData(index) for index in range(widget.year.count())] == [2025, 2026]
     widget.year.setCurrentIndex(widget.year.findData(2025))
     widget.show_selected_strategy()
-    assert widget.legacy_strategy.isVisible()
+    assert widget.legacy_card.isVisible()
     assert not widget.save_button.isVisible()
 
     widget.year.setCurrentIndex(widget.year.findData(2026))

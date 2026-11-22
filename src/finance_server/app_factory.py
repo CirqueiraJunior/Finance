@@ -1994,7 +1994,11 @@ def create_app(
                                  AssociationRepository(db), CSVExportRepository(db))
         with TemporaryDirectory(prefix="finance_csv_") as directory:
             try:
-                result = service.export_all(int(payload["year"]), directory)
+                result = service.export_all(
+                    int(payload["year"]),
+                    directory,
+                    payload.get("files") if "files" in payload else None,
+                )
             except CSVExportValidationError as error:
                 raise HTTPException(status_code=422, detail=error.errors) from None
             buffer = io.BytesIO()

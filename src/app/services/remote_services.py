@@ -543,8 +543,11 @@ class RemoteCSVService:
     def validate_period(self, year):
         d = self.api.get(f"/api/v1/reports/csv-validation?year={year}")
         return CSVValidationResult(d["year"], d["valid"], tuple(d["errors"]), d["entity_count"], d["target_rows"], d["association_rows"])
-    def export_all(self, year, destination):
-        destination = Path(destination); archive_bytes = self.api.download("/api/v1/reports/csv-export", {"year": year})
+    def export_all(self, year, destination, selected_files=None):
+        payload = {"year": year}
+        if selected_files is not None:
+            payload["files"] = list(selected_files)
+        destination = Path(destination); archive_bytes = self.api.download("/api/v1/reports/csv-export", payload)
         with ZipFile(BytesIO(archive_bytes)) as archive:
             archive.extractall(destination)
             names = archive.namelist()

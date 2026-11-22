@@ -1,19 +1,20 @@
 {
-  "schema_version": 1,
-  "product_id": "finance",
-  "display_name": "Finance",
-  "build_venv": "Finance",
-  "installer_name_pattern": "Finance_Setup_{version}.exe",
-  "release_tag_pattern": "finance-v{version}",
-  "module_package_name_pattern": "Finance_Module_{version}.japackage",
-  "pyinstaller_specs": [
-    "packaging/Finance.spec",
-    "packaging/FinanceServer.spec"
-  ],
-  "inno_script": "packaging/Finance.iss",
-  "module_runtime_includes": [
-    "src",
-    "assets"
-  ],
-  "module_minimum_control_center_version": "1.0.0"
+    "schema_version":  1,
+    "product_id":  "finance",
+    "display_name":  "Finance",
+    "build_venv":  "Finance",
+    "installer_name_pattern":  "Finance_Setup_{version}.exe",
+    "release_tag_pattern":  "finance-v{version}",
+    "module_package_name_pattern":  "Finance_Module_{version}.japackage",
+    "pyinstaller_specs":  [
+                              "packaging/Finance.spec",
+                              "packaging/FinanceServer.spec"
+                          ],
+    "inno_script":  "packaging/Finance.iss",
+    "module_runtime_includes":  [
+                                    "src",
+                                    "assets"
+                                ],
+    "module_minimum_control_center_version":  "1.0.0",
+    "module_icon_file":  "assets/branding/finance_icon_FINAL.png"
 }

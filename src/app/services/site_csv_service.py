@@ -20,19 +20,35 @@ logger = logging.getLogger(__name__)
 
 MONTHS = ("JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ")
 TARGET_HEADER = ("COD.", "ANO", *MONTHS)
-ASSOCIATION_HEADER = (
-    "COD", "ANO",
-    *tuple(part for month in MONTHS for part in (f"{month} CAP", f"{month} EXEC")),
-)
+ASSOCIATION_HEADER = ("COD", "ANO", *(f"{month} ATI" for month in MONTHS))
 CSV_EXCLUDED_ENTITY_CODES = frozenset({7600})
 
-CSV_FILENAMES = (
-    "wp25_membros_associacao.csv",
-    "wp25_membros_consultas_metas.csv",
-    "wp25_membros_consultas_realizadas.csv",
-    "wp25_membros_registros_metas.csv",
-    "wp25_membros_registros_realizados.csv",
+CSV_EXPORT_DEFINITIONS = (
+    ("associacao", "Associados", "membros_associacao.csv"),
+    ("consultas_metas", "Consultas — Metas", "membros_consultas_metas.csv"),
+    (
+        "consultas_realizadas",
+        "Consultas — Realizadas",
+        "membros_consultas_realizadas.csv",
+    ),
+    ("registros_metas", "Registros — Metas", "membros_registros_metas.csv"),
+    (
+        "registros_realizados",
+        "Registros — Realizados",
+        "membros_registros_realizados.csv",
+    ),
 )
+CSV_EXPORT_IDS = tuple(item[0] for item in CSV_EXPORT_DEFINITIONS)
+CSV_EXPORT_OPTIONS = tuple((item[0], item[1]) for item in CSV_EXPORT_DEFINITIONS)
+
+
+def csv_filenames(year: int) -> tuple[str, ...]:
+    prefix = f"wp{int(year) % 100:02d}_"
+    return tuple(prefix + item[2] for item in CSV_EXPORT_DEFINITIONS)
+
+
+# Compatibilidade para consumidores que ainda importam os nomes oficiais de 2025.
+CSV_FILENAMES = csv_filenames(2025)
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,8 +152,15 @@ class SiteCSVService:
             ),
         )
 
-    def export_all(self, year: int, destination: str | Path) -> CSVExportResult:
+    def export_all(
+        self,
+        year: int,
+        destination: str | Path,
+        selected_files: tuple[str, ...] | list[str] | None = None,
+    ) -> CSVExportResult:
         year = self._year(year)
+        selected_ids = self._selected_export_ids(selected_files)
+        filenames = dict(zip(CSV_EXPORT_IDS, csv_filenames(year)))
         destination = Path(destination).expanduser().resolve()
         validation = self.validate_period(year)
         if not validation.valid:
@@ -171,20 +194,31 @@ class SiteCSVService:
         }
 
         created: list[Path] = []
-        association_file = destination / CSV_FILENAMES[0]
-        self._write_association(
-            association_file, year, entities, association_map
-        )
-        created.append(association_file)
+        if "associacao" in selected_ids:
+            association_file = destination / filenames["associacao"]
+            self._write_association(
+                association_file, year, entities, association_map
+            )
+            created.append(association_file)
 
         definitions = (
-            (CSV_FILENAMES[1], TargetIndicator.QUERIES.value, "valor_meta"),
-            (CSV_FILENAMES[2], TargetIndicator.QUERIES.value, "valor_realizado"),
-            (CSV_FILENAMES[3], TargetIndicator.REGISTRATIONS.value, "valor_meta"),
-            (CSV_FILENAMES[4], TargetIndicator.REGISTRATIONS.value, "valor_realizado"),
+            ("consultas_metas", TargetIndicator.QUERIES.value, "valor_meta"),
+            (
+                "consultas_realizadas",
+                TargetIndicator.QUERIES.value,
+                "valor_realizado",
+            ),
+            ("registros_metas", TargetIndicator.REGISTRATIONS.value, "valor_meta"),
+            (
+                "registros_realizados",
+                TargetIndicator.REGISTRATIONS.value,
+                "valor_realizado",
+            ),
         )
-        for filename, indicator, attribute in definitions:
-            path = destination / filename
+        for export_id, indicator, attribute in definitions:
+            if export_id not in selected_ids:
+                continue
+            path = destination / filenames[export_id]
             self._write_target(
                 path, year, entities, target_map, indicator, attribute
             )
@@ -260,22 +294,28 @@ class SiteCSVService:
                              for detail in entities),
                             Decimal("0"),
                         )
-                        execution = sum(
-                            (getattr(data.get((detail.id, month)), "valor_execucao", Decimal("0"))
-                             for detail in entities),
-                            Decimal("0"),
-                        )
                     else:
                         item = data.get((entity.id, month))
                         capture = getattr(item, "valor_captacao", Decimal("0"))
-                        execution = getattr(item, "valor_execucao", Decimal("0"))
-                    row.extend(
-                        (
-                            SiteCSVService._decimal(capture),
-                            SiteCSVService._decimal(execution),
-                        )
-                    )
+                    row.append(SiteCSVService._decimal(capture))
                 writer.writerow(row)
+
+    @staticmethod
+    def _selected_export_ids(selected_files) -> tuple[str, ...]:
+        if selected_files is None:
+            return CSV_EXPORT_IDS
+        if isinstance(selected_files, (str, bytes)) or not isinstance(
+            selected_files, (tuple, list)
+        ):
+            raise CSVExportValidationError(("Seleção de CSVs inválida.",))
+        if not selected_files:
+            raise CSVExportValidationError(("Selecione ao menos um CSV.",))
+        if any(item not in CSV_EXPORT_IDS for item in selected_files):
+            raise CSVExportValidationError(
+                ("A seleção contém identificadores de CSV desconhecidos.",)
+            )
+        requested = set(selected_files)
+        return tuple(item for item in CSV_EXPORT_IDS if item in requested)
 
     @staticmethod
     def _decimal(value: Decimal) -> str:

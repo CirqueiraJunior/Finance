@@ -501,6 +501,25 @@ def test_remote_target_import_uses_authenticated_api_upload_only(tmp_path):
     ]
 
 
+def test_csv_export_rejects_empty_or_unknown_selection(tmp_path):
+    app = _context(tmp_path)
+    with TestClient(app) as client:
+        headers = _headers(client, "admin")
+        empty = client.post(
+            "/api/v1/reports/csv-export",
+            headers=headers,
+            json={"year": 2026, "files": []},
+        )
+        unknown = client.post(
+            "/api/v1/reports/csv-export",
+            headers=headers,
+            json={"year": 2026, "files": ["desconhecido"]},
+        )
+
+    assert empty.status_code == 422
+    assert unknown.status_code == 422
+
+
 def test_csv_export_audit_links_exact_record_and_user(tmp_path, monkeypatch):
     """A auditoria identifica o usuário e a exportação pelo ID real."""
     from pathlib import Path
@@ -515,7 +534,7 @@ def test_csv_export_audit_links_exact_record_and_user(tmp_path, monkeypatch):
 
     app = _context(tmp_path)
 
-    def fake_export_all(self, year, destination):
+    def fake_export_all(self, year, destination, selected_files=None):
         destination = Path(destination)
         destination.mkdir(parents=True, exist_ok=True)
 

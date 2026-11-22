@@ -280,6 +280,13 @@ class ReportController(QObject):
 
     def export_csv(self) -> None:
         destination = self.view.destination()
+        selected_files = self.view.selected_csv_files()
+        if not selected_files:
+            self.view.set_status(
+                "Selecione ao menos um CSV para exportação.",
+                error=True,
+            )
+            return
 
         if destination is None:
             self.view.set_status(
@@ -303,8 +310,9 @@ class ReportController(QObject):
             )
 
             self.view.set_status(
-                "Cinco CSVs gerados com sucesso."
-            )            self.refresh_export_history()
+                f"{len(result.files)} CSV(s) gerado(s) com sucesso."
+            )
+            self.refresh_export_history()
 
 
         def failed(error: Exception) -> None:
@@ -337,6 +345,7 @@ class ReportController(QObject):
             operation=lambda: self.csv_service.export_all(
                 year,
                 destination,
+                selected_files,
             ),
             succeeded=succeeded,
             failed=failed,
