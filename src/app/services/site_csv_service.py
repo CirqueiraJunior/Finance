@@ -290,13 +290,13 @@ class SiteCSVService:
                 for month in range(1, 13):
                     if entity is None:
                         capture = sum(
-                            (getattr(data.get((detail.id, month)), "valor_captacao", Decimal("0"))
+                            (getattr(data.get((detail.id, month)), "valor_execucao", Decimal("0"))
                              for detail in entities),
                             Decimal("0"),
                         )
                     else:
                         item = data.get((entity.id, month))
-                        capture = getattr(item, "valor_captacao", Decimal("0"))
+                        capture = getattr(item, "valor_execucao", Decimal("0"))
                     row.append(SiteCSVService._decimal(capture))
                 writer.writerow(row)
 

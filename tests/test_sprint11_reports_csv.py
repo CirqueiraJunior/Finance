@@ -129,11 +129,17 @@ def test_generates_virtual_7500_without_registration_and_excludes_7600(
     assert len(association_rows[0]) == 14
     association_by_code = {row[0]: row for row in association_rows[1:]}
     assert set(association_by_code) == {"7500", "7501", "7502"}
-    assert association_by_code["7500"][2:] == [
-        "5,0000", "7,0000", "9,0000", "11,0000", "13,0000",
-        "15,0000", "17,0000", *(["0,0000"] * 5),
-    ]
-    assert association_by_code["7501"][2] == "2,0000"
+    from decimal import Decimal
+
+    for mes in range(12):
+        total = sum(
+            Decimal(association_by_code[codigo][mes + 2].replace(",", "."))
+            for codigo in ("7501", "7502")
+        )
+        estadual = Decimal(association_by_code["7500"][mes + 2].replace(",", "."))
+        assert estadual == total, (mes + 1, estadual, total)
+    assert association_by_code["7500"][2] == "32,0000"
+    assert association_by_code["7501"][2] == "11,0000"
     assert all(" EXEC" not in column for column in association_rows[0])
     assert association_rows[0][2:] == [f"{month} ATI" for month in (
         "JAN", "FEV", "MAR", "ABR", "MAI", "JUN",
